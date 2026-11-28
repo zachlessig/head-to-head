@@ -188,7 +188,9 @@ swings 10x, so compare old and new engines back to back before calling anything 
   and the network as dashed brown lines once the layout is visible. He wants the same method for pipe lengths on the parts list next.
 - Look (Zach picked look A of three, 2026-11-15): cream and green, soft shadows instead of outlines,
   springy button presses, a floating tab bar, and an opening animation where the logo's spray arcs
-  draw in (`splash` in `js/app.js`). The home screen fades in only when you arrive at it, not when a
+  draw in (`splash` in `js/app.js`). The iPhone launch screen before it is plain cream, no logo (Zach
+  2026-11-27, option B of three: a logo there blinks out when the rain animation starts; the
+  Splash images and `LaunchScreen.storyboard` background are both #f5f2ea). The home screen fades in only when you arrive at it, not when a
   sync redraws it. Logo (Zach 2026-11-15, option 4 from a logo page made in another session): the
   words HEAD TO HEAD bent into a water drop with the sprinkler as the T, letters cut out, in the
   app's green. `icons/logo.svg` (drop alone), `icons/icon.svg` (green drop on a cream tile, his pick over green), PNGs
