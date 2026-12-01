@@ -147,6 +147,8 @@ final class CameraWalkViewController: UIViewController, ARSessionDelegate {
     private var trail: [Pt] = []
     private var recording = false
     private var aim: simd_float3?
+    private let buttonRows = UIStackView()
+    private var sideBySide: NSLayoutConstraint? // two buttons and three buttons, all the same width
     private var trailNode = SCNNode()
     private var timer: Timer?
     private var tracking: ARCamera.TrackingState = .notAvailable
@@ -257,7 +259,10 @@ final class CameraWalkViewController: UIViewController, ARSessionDelegate {
             r.spacing = 10
             r.distribution = .fillEqually
         }
-        let rows = UIStackView(arrangedSubviews: [row1, row2])
+        let rows = buttonRows
+        rows.addArrangedSubview(row1)
+        rows.addArrangedSubview(row2)
+        sideBySide = row1.widthAnchor.constraint(equalTo: row2.widthAnchor, multiplier: 2.0 / 3.0, constant: -10.0 / 3.0)
         rows.axis = .vertical
         rows.spacing = 10
         rows.translatesAutoresizingMaskIntoConstraints = false
@@ -290,6 +295,18 @@ final class CameraWalkViewController: UIViewController, ARSessionDelegate {
             rows.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -12),
         ])
         refreshUI()
+    }
+
+    // Turned sideways there's little height, so all five buttons share one row and stay clear of
+    // the circle. The trail is kept in real-world positions, so turning mid-walk doesn't move it.
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let axis: NSLayoutConstraint.Axis = view.bounds.width > view.bounds.height ? .horizontal : .vertical
+        guard buttonRows.axis != axis else { return }
+        // the width rule only fits side by side, so it's off whenever the rows are stacked
+        if axis == .vertical { sideBySide?.isActive = false }
+        buttonRows.axis = axis
+        if axis == .horizontal { sideBySide?.isActive = true }
     }
 
     // MARK: tracking

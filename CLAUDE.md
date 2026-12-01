@@ -71,6 +71,10 @@ swings 10x, so compare old and new engines back to back before calling anything 
   "rubber band past the edge" was skipped because the job screen shouldn't bounce, and he said "you
   didnt do the rubber band on the main screen for the app". When a tip doesn't fit one screen, find
   the screen it does fit (here the home screen) and build it there.
+- Never return early from `openExample`. "Take the tour" runs through it (`tourPending`), and on
+  2026-11-27 an early return to reuse the saved example shipped with the tour silently dead for
+  anyone who already had one, found 2026-11-30. After touching it, click Take the tour with an
+  example yard already on the list.
 - Never list rotor nozzles on the parts list. Rotors come with every nozzle (Zach, 2026-11-08).
 
 - Never write outward copy (App Store listing, screenshots, flyer, card) from memory of how the app
@@ -266,6 +270,12 @@ swings 10x, so compare old and new engines back to back before calling anything 
   6 ft apart, side by side for 8 ft and twice the width, lawn all the way between; it's cut off
   square where it opens into more lawn, and the rest of the lawn treats the cut as an edge.
   `test/fuzz.js` builds areas the same way.
+- Sideways iPhone (Zach 2026-11-30: "lets make the app so you can flip it horizontal on the iphone
+  as well"): `@media (orientation: landscape) and (max-height: 500px)` at the end of `css/app.css`
+  puts the map on the left at full height and the panel and tabs on the right, with
+  `--safe-l`/`--safe-r` keeping everything off the camera cutout. It has to stay after the 900 px
+  rules (a Pro Max is 956 wide sideways). Check any new screen at 874x402 and 667x375 with 62 px
+  side insets, and turn the phone with it open. The camera walk's five buttons go in one row.
 - First-time tour (Zach 2026-11-16): the first time the home screen would show on a phone
   (`prefs.toured`), the app opens the example yard and shows 7 tips one at a time (`tourSteps`),
   each pointing at its tab with an X to close it and a "Skip tour" link: welcome, Draw, Walk,

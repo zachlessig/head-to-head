@@ -321,6 +321,17 @@
 
   /* ---------------- routing ---------------- */
   window.addEventListener("hashchange", route);
+  // Turning the phone (2026-11-30): iOS reports the turn before the new layout has settled, so the
+  // map is measured again once it has. Leaflet keeps the same spot in the middle. An open tip was
+  // placed for the old layout, so it's placed again.
+  matchMedia("(orientation: landscape)").addEventListener("change", () => {
+    [60, 400].forEach((ms) =>
+      setTimeout(() => {
+        if (J && J.map) J.map.invalidateSize({ animate: false });
+        if (ms === 400) window.dispatchEvent(new Event("h2h-turned"));
+      }, ms),
+    );
+  });
   window.addEventListener("storage", (e) => {
     if (e.key !== STORE_KEY || J) return;
     jobs = loadJobs();
@@ -390,6 +401,11 @@
     tourPending = false;
     const steps = tourSteps();
     let i = 0;
+    const turned = () => {
+      if (document.querySelector(".tour") && i < steps.length) show();
+      else window.removeEventListener("h2h-turned", turned);
+    };
+    window.addEventListener("h2h-turned", turned);
     const show = () => {
       document
         .querySelectorAll(".tour, .tour-hl")
@@ -431,6 +447,12 @@
         // sit just above the tab bar, the arrow over the tab
         const tr = tab.getBoundingClientRect(),
           bar = tab.parentElement.getBoundingClientRect();
+        // tabs in a column on the right (computer, or a phone turned sideways): line up with them
+        if (bar.left > 40) {
+          box.style.marginRight = "0";
+          box.style.right =
+            "max(" + (window.innerWidth - bar.right + 12) + "px, var(--safe-r))";
+        }
         box.style.bottom = window.innerHeight - bar.top + 12 + "px";
         box.style.setProperty(
           "--arrow",
@@ -781,18 +803,21 @@
     const have = jobs.find(
       (j) => j.example && (j.folderId || null) === (currentFolder() || null) && untouchedExample(j),
     );
-    if (have) return (location.hash = "#/job/" + have.id);
-    const job = exampleJob();
-    job.folderId = currentFolder();
-    jobs.push(job);
-    saveJobs();
-    Cloud.queueJob(job.id);
+    const job = have || exampleJob();
+    if (!have) {
+      job.folderId = currentFolder();
+      jobs.push(job);
+      saveJobs();
+      Cloud.queueJob(job.id);
+    }
+    // a reopened example goes through the same steps below: returning early here skipped the tour
+    // (bug from 2026-11-27, fixed 2026-11-30)
     location.hash = "#/job/" + job.id;
     // lay it out right away so the heads, zones and parts list are there to look at
     setTimeout(() => {
       if (!J || J.job !== job) return;
       setMode("heads");
-      generate();
+      if (!job.layout) generate(); // a reopened one keeps its heads
       // the heads panel is taller than the drawing one, so fit the yard once it has settled
       setTimeout(() => {
         if (!J || J.job !== job) return;
