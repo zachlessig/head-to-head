@@ -4605,15 +4605,20 @@
       ) +
       "</div></section>" +
       walkScene() +
+      tryScene() +
       '<section class="lp-sec lp-vs-sec"><div class="lp-wrap lp-vs-wrap">' +
       '<div class="lp-vs-copy"><h2>The yard measures itself</h2>' +
+      // his words, 2026-11-16, and his own tape test, 2026-11-15 (108 ft walked, 106.5 ft taped)
+      '<blockquote class="lp-quote"><p>\u201cIt takes like 5 minutes to map an entire yard by literally just walking around. No measuring wheels, no tapes.\u201d</p><cite>Zach, founder</cite></blockquote>' +
       '<div class="lp-vs">' +
       '<div class="lp-old"><h3>The old way</h3><ol>' +
       "<li>Roll a measuring wheel down every side</li><li>Pull tape to the house corners</li><li>Sketch it on paper in the truck</li><li>Redraw it and count heads at home</li><li>Guess the parts list at the counter</li></ol></div>" +
       '<div class="lp-new"><h3>With Head to Head</h3><ol>' +
       "<li>Walk the edge of the lawn</li><li>Tap Generate</li><li>Print the plan and parts list</li></ol>" +
       '<p class="lp-big">~5 min<span>to map a whole yard</span></p></div>' +
-      "</div></div>" +
+      "</div>" +
+      '<p class="lp-test">In Zach\'s first test on a real yard, the camera walk measured a long edge at 108 ft. His tape said 106.5 ft.</p>' +
+      "</div>" +
       "</div></section>" +
       '<section class="lp-sec lp-steps-sec"><div class="lp-wrap">' +
       "<h2>Heads, zones and parts from one walk</h2>" +
@@ -4727,6 +4732,7 @@
       .querySelectorAll("#l-ho, [data-homeowner]")
       .forEach((b) => (b.onclick = () => setHomeowner(true)));
     wireWalkScene();
+    wireTryYard();
   }
 
   // The scroll moment under the hero (2026-11-23, Zach: "create some animations that animate as
@@ -4823,6 +4829,226 @@
       "</div>" +
       "</div></div></section>"
     );
+  }
+
+  // Try it (2026-12-09): a lawn whose corners the visitor drags, laid out live by the same engine
+  // the app runs. Feet, x east and y north, inside a 70 x 50 ft plot: the engine took 241 ms on a
+  // 90 x 60 lawn on a Mac, and a phone is slower, so the plot stays small enough to keep up.
+  const TRY_W = 70,
+    TRY_H = 50,
+    TRY_PAD = 4;
+  function tryScene() {
+    return (
+      '<section class="lp-sec lp-try" id="lp-try" aria-labelledby="lp-try-h"><div class="lp-wrap lp-try-in">' +
+      '<div class="lp-try-copy"><h2 id="lp-try-h">Drag a corner and the heads move with it</h2>' +
+      '<p class="lp-sec-lede">This is the same layout the app runs: quarters in the corners, halves along the edges, every head throwing to the next one, and zones sized to the water.</p>' +
+      '<p class="lp-try-out" aria-live="polite"></p>' +
+      '<button type="button" class="lp-btn lp-ghost lp-small" id="lp-try-reset">Reset the lawn</button></div>' +
+      '<div class="lp-try-stage"><svg class="lp-try-svg" viewBox="' +
+      -TRY_PAD +
+      " " +
+      -TRY_PAD +
+      " " +
+      (TRY_W + TRY_PAD * 2) +
+      " " +
+      (TRY_H + TRY_PAD * 2) +
+      '" role="group" aria-label="A lawn with its sprinkler heads and spray patterns. Drag a corner to change the lawn.">' +
+      '<polygon class="lp-try-lawn"></polygon><g class="lp-try-sprays"></g><g class="lp-try-heads"></g><g class="lp-try-handles"></g>' +
+      "</svg>" +
+      '<p class="lp-try-hint">Each square is 5 ft. Drag the round handles, or tab to one and use the arrow keys.</p></div>' +
+      "</div></section>"
+    );
+  }
+
+  function wireTryYard() {
+    const sec = app.querySelector("#lp-try");
+    if (!sec || !E) return;
+    const svg = sec.querySelector("svg");
+    const NS = "http://www.w3.org/2000/svg";
+    const START = [
+      [5, 5],
+      [50, 5],
+      [60, 30],
+      [35, 45],
+      [5, 35],
+    ];
+    let pts = START.map((p) => p.slice());
+    const flip = (y) => TRY_H - y; // the engine's y runs north, the drawing's runs down
+    const crosses = (P) => {
+      const n = P.length;
+      const hit = (a, b, c, d) => {
+        const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+        return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+      };
+      for (let i = 0; i < n; i++)
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue;
+          if (hit(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n])) return true;
+        }
+      // a corner sitting on an edge it isn't part of pinches the lawn in two (review 2026-12-09)
+      const near = (p, a, b) => {
+        const dx = b[0] - a[0],
+          dy = b[1] - a[1],
+          t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) < 1;
+      };
+      for (let k = 0; k < n; k++)
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          if (k === i || k === j) continue;
+          if (near(P[k], P[i], P[j])) return true;
+        }
+      return false;
+    };
+    const area = (P) =>
+      Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+    const el = (tag, attrs) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      return e;
+    };
+    const wedge = (h) => {
+      const r = h.r,
+        cx = h.x,
+        cy = flip(h.y);
+      if (h.strip) {
+        // a park strip nozzle throws a band along the strip (same shape as js/plan.js)
+        const q = h.strip,
+          v1 = Math.min(q.v1 - 0.3, Math.max(4, q.w || 4));
+        const corners = [[q.u0, q.v0], [q.u1, q.v0], [q.u1, v1], [q.u0, v1]].map(
+          ([u, v]) => (h.x + u * q.ux - v * q.uy).toFixed(2) + "," + flip(h.y + u * q.uy + v * q.ux).toFixed(2),
+        );
+        return el("polygon", { points: corners.join(" ") });
+      }
+      if (h.arc >= 359) return el("circle", { cx, cy, r });
+      const a1 = ((h.dir - h.arc / 2) * Math.PI) / 180,
+        a2 = ((h.dir + h.arc / 2) * Math.PI) / 180;
+      const p = (a) => (cx + r * Math.cos(a)).toFixed(2) + " " + (cy - r * Math.sin(a)).toFixed(2);
+      return el("path", {
+        d: "M" + cx + " " + cy + " L" + p(a1) + " A" + r + " " + r + " 0 " + (h.arc > 180 ? 1 : 0) + " 0 " + p(a2) + " Z",
+      });
+    };
+    const out = sec.querySelector(".lp-try-out");
+    const lawn = sec.querySelector(".lp-try-lawn");
+    const sprays = sec.querySelector(".lp-try-sprays");
+    const headsG = sec.querySelector(".lp-try-heads");
+    const handlesG = sec.querySelector(".lp-try-handles");
+    const drawLawn = () =>
+      lawn.setAttribute("points", pts.map((p) => p[0] + "," + flip(p[1])).join(" "));
+    const layout = () => {
+      let o;
+      try {
+        o = E.layoutJob({
+          areas: [{ outer: pts.map(([x, y]) => ({ x, y, b: 0 })), mode: "auto" }],
+          psi: 50,
+          cap: 12,
+        });
+      } catch (e) {
+        console.warn("Try-it layout failed", e);
+        sprays.replaceChildren();
+        headsG.replaceChildren();
+        out.textContent = "That shape didn't lay out. Move a corner back a little.";
+        return;
+      }
+      sprays.replaceChildren();
+      headsG.replaceChildren();
+      o.heads.forEach((h) => {
+        const col = Plan.zoneColor(h.zone || 1);
+        const w = wedge(h);
+        w.setAttribute("fill", col);
+        sprays.appendChild(w);
+        headsG.appendChild(el("circle", { cx: h.x, cy: flip(h.y), r: h.kind === "R" ? 1.1 : 0.75, fill: col }));
+      });
+      const rot = o.heads.filter((h) => h.kind === "R").length,
+        pop = o.heads.length - rot;
+      const zones = new Set(o.heads.map((h) => h.zone)).size;
+      const kinds = [pop ? pop + (pop === 1 ? " pop-up" : " pop-ups") : "", rot ? rot + (rot === 1 ? " rotor" : " rotors") : ""]
+        .filter(Boolean)
+        .join(" and ");
+      out.textContent =
+        Math.round(area(pts)).toLocaleString() +
+        " sq ft of lawn: " +
+        kinds +
+        " on " +
+        zones +
+        (zones === 1 ? " zone" : " zones") +
+        (o.totals && o.totals.overspray === 0 ? ", with no spray past the edges." : ".");
+    };
+    // lay out at most once per frame, and only after the last one finished
+    let queued = false;
+    const relayout = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        layout();
+      });
+    };
+    const handles = pts.map((p, i) => {
+      const g = el("g", { class: "lp-try-h", tabindex: "0", role: "button" });
+      // 5 ft hit circle: about 45 px across on a 390 px phone
+      g.appendChild(el("circle", { class: "lp-try-hit", r: 5 }));
+      g.appendChild(el("circle", { class: "lp-try-dot", r: 1.6 }));
+      handlesG.appendChild(g);
+      return g;
+    });
+    const placeHandles = () =>
+      handles.forEach((g, i) => {
+        g.setAttribute("transform", "translate(" + pts[i][0] + " " + flip(pts[i][1]) + ")");
+        g.setAttribute(
+          "aria-label",
+          "Lawn corner " + (i + 1) + ", " + Math.round(pts[i][0]) + " ft east, " + Math.round(pts[i][1]) + " ft north. Arrow keys move it.",
+        );
+      });
+    const move = (i, x, y) => {
+      const next = pts.map((p) => p.slice());
+      next[i] = [Math.max(0, Math.min(TRY_W, Math.round(x))), Math.max(0, Math.min(TRY_H, Math.round(y)))];
+      // a lawn that crosses itself, or one too small to water, isn't a lawn: keep the last good one
+      if (crosses(next) || area(next) < 150) return;
+      pts = next;
+      drawLawn();
+      placeHandles();
+      relayout();
+    };
+    const toFeet = (e) => {
+      const m = svg.getScreenCTM();
+      if (!m) return null;
+      const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+      return [q.x, flip(q.y)];
+    };
+    handles.forEach((g, i) => {
+      g.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        g.setPointerCapture(e.pointerId);
+        g.classList.add("is-drag");
+      });
+      g.addEventListener("pointermove", (e) => {
+        if (!g.hasPointerCapture(e.pointerId)) return;
+        const f = toFeet(e);
+        if (f) move(i, f[0], f[1]);
+      });
+      const end = (e) => {
+        if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId);
+        g.classList.remove("is-drag");
+      };
+      g.addEventListener("pointerup", end);
+      g.addEventListener("pointercancel", end);
+      g.addEventListener("keydown", (e) => {
+        const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        move(i, pts[i][0] + d[0], pts[i][1] + d[1]);
+      });
+    });
+    sec.querySelector("#lp-try-reset").onclick = () => {
+      pts = START.map((p) => p.slice());
+      drawLawn();
+      placeHandles();
+      relayout();
+    };
+    drawLawn();
+    placeHandles();
+    layout();
   }
 
   function wireWalkScene() {

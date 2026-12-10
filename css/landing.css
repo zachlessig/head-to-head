@@ -1274,3 +1274,116 @@
 .lp .lp-form input.t {
   border-color: var(--lp-muted);
 }
+
+/* Try it: drag the lawn, watch the layout follow (2026-12-09) */
+.lp-try {
+  background: var(--lp-card);
+  border-top: 1px solid var(--lp-line);
+  border-bottom: 1px solid var(--lp-line);
+}
+.lp-try-in {
+  display: grid;
+  gap: 32px;
+  align-items: center;
+}
+.lp-try-copy {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+}
+.lp-try-out {
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--lp-ink);
+  font-weight: 600;
+  min-height: 3em;
+  max-width: 30em;
+}
+.lp-try-stage {
+  display: grid;
+  gap: 8px;
+}
+.lp-try-svg {
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  border: 1px solid var(--lp-line);
+  background-color: var(--lp-paper);
+  background-image:
+    linear-gradient(rgba(20, 48, 32, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(20, 48, 32, 0.07) 1px, transparent 1px);
+  /* one square per 5 ft: the viewBox is 78 ft wide */
+  background-size: calc(100% / 15.6) calc(100% / 11.6);
+  background-position: calc(100% / 78 * 4) calc(100% / 58 * 4);
+}
+.lp-try-lawn {
+  fill: #d6e9c6;
+  stroke: #8fbf7a;
+  stroke-width: 0.35;
+}
+.lp-try-sprays > * {
+  fill-opacity: 0.22;
+}
+.lp-try-heads circle {
+  stroke: #fff;
+  stroke-width: 0.25;
+}
+.lp-try-h {
+  cursor: grab;
+  outline: none;
+  touch-action: none; /* only the handles: a finger on the lawn still scrolls the page */
+}
+.lp-try-h.is-drag {
+  cursor: grabbing;
+}
+.lp-try-hit {
+  fill: transparent;
+}
+.lp-try-dot {
+  fill: none; /* hollow, so a head sitting on the corner still shows */
+  stroke: var(--lp-green);
+  stroke-width: 0.6;
+}
+.lp-try-h:focus-visible .lp-try-dot,
+.lp-try-h.is-drag .lp-try-dot {
+  stroke-width: 0.9;
+}
+.lp-try-h:focus-visible .lp-try-hit {
+  stroke: var(--lp-green-2);
+  stroke-width: 0.4;
+}
+.lp-try-hint {
+  font-size: 14px;
+  color: var(--lp-muted);
+}
+@media (min-width: 900px) {
+  .lp-try-in {
+    grid-template-columns: 5fr 7fr;
+    gap: 64px;
+  }
+}
+
+/* his words and his tape test, in the old-way section */
+.lp-quote {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  max-width: 34em;
+}
+.lp-quote p {
+  font-family: var(--lp-display);
+  font-size: clamp(22px, 2.2vw, 28px);
+  line-height: 1.3;
+  color: var(--lp-ink);
+}
+.lp-quote cite {
+  font-style: normal;
+  font-size: 15px;
+  color: var(--lp-muted);
+}
+.lp-test {
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--lp-muted);
+  max-width: 40em;
+}
