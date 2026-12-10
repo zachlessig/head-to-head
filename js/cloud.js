@@ -92,11 +92,11 @@
     if (error) throw error;
   }
   // gone: the account was just deleted, so there's nothing left to send up first
-  async function signOut(gone) {
+  async function signOut(gone, force) {
     if (gone) {
       state.dirty = [];
       state.gone = [];
-    } else await pushNow();
+    } else await mustPush(force);
     await sb.auth.signOut({ scope: gone ? "local" : "global" }).catch(() => {});
     session = null;
     company = null;
@@ -115,7 +115,8 @@
     if (error) throw error;
     return data || [];
   }
-  async function acceptInvite(id) {
+  async function acceptInvite(id, force) {
+    await mustPush(force);
     const { data, error } = await sb.rpc("accept_invite", { invite_id: id });
     if (error) throw error;
     if (data) crewSync(data);
@@ -126,7 +127,8 @@
     const { error } = await sb.rpc("decline_invite", { invite_id: id });
     if (error) throw error;
   }
-  async function leaveCompany() {
+  async function leaveCompany(force) {
+    await mustPush(force);
     const { error } = await sb
       .from("members")
       .delete()
@@ -139,8 +141,8 @@
     await loadCompany();
   }
   // Jobs on the phone belong to the company it last synced with; switching starts a fresh pull.
-  async function switchCompany(id) {
-    await pushNow();
+  async function switchCompany(id, force) {
+    await mustPush(force);
     state.companyId = id;
     state.lastPull = null;
     state.dirty = [];
@@ -272,7 +274,11 @@
       body: JSON.stringify(Object.assign({ action }, body || {})),
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error || "The payment page didn't open. Try again.");
+    if (!res.ok) {
+      const err = new Error(json.error || "The payment page didn't open. Try again.");
+      err.status = res.status;
+      throw err;
+    }
     return json;
   }
 
@@ -315,6 +321,7 @@
   function queueJob(id) {
     if (!enabled || !session || !company) return;
     if (!state.dirty.includes(id)) state.dirty.push(id);
+    edits[id] = (edits[id] || 0) + 1;
     saveState();
     clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 1500);
@@ -323,15 +330,43 @@
     if (!enabled || !session || !company) return;
     if (!state.gone.includes(id)) state.gone.push(id);
     state.dirty = state.dirty.filter((x) => x !== id);
+    edits[id] = (edits[id] || 0) + 1;
     saveState();
     clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 500);
   }
 
   let getLocalJobs = () => [];
+  // Counts changes per job, so a change made while an upload is on its way stays queued.
+  const edits = {};
+  // Signing out, switching or leaving a company clears what's queued, so do it only once
+  // everything is on the server. Throws (err.unsent) when something couldn't be sent; the app
+  // then asks, and force goes ahead anyway, because a lasting failure (removed from the
+  // company, a rejected row) must never lock someone out of signing out (review 2026-12-09).
+  async function mustPush(force) {
+    if (force || !enabled || !session || !company) return;
+    // a few tries: a change made during an upload needs one more trip
+    for (let i = 0; i < 3; i++) if (await pushNow()) return;
+    const n = new Set(state.dirty.concat(state.gone)).size;
+    const err = new Error(
+      n === 1
+        ? "1 job hasn't uploaded yet."
+        : n + " jobs haven't uploaded yet.",
+    );
+    err.unsent = true;
+    throw err;
+  }
+  // true when nothing is left waiting to be sent
   async function pushNow() {
-    if (!enabled || !session || !company) return;
+    if (!enabled || !session || !company)
+      return !state.dirty.length && !state.gone.length;
     const local = getLocalJobs();
+    // a queued job no longer on this phone (deleted in another tab) has nothing to send
+    const orphans = state.dirty.filter((id) => !local.some((j) => j.id === id));
+    if (orphans.length) {
+      state.dirty = state.dirty.filter((id) => !orphans.includes(id));
+      saveState();
+    }
     const rows = state.dirty
       .map((id) => local.find((j) => j.id === id))
       .filter(Boolean)
@@ -349,19 +384,28 @@
       deleted: true,
     }));
     const all = rows.concat(gone);
-    if (!all.length) return;
+    if (!all.length) return !state.dirty.length && !state.gone.length;
+    const seen = {};
+    all.forEach((r) => (seen[r.id] = edits[r.id] || 0));
     const { error } = await sb.from("jobs").upsert(all, { onConflict: "company_id,id" });
     if (error) {
       // no signal or a hiccup: keep them queued and try again on the next change or pull
       console.warn("Jobs not sent yet", error);
       emit("offline");
-      return;
+      return false;
     }
-    const sent = new Set(all.map((r) => r.id));
-    state.dirty = state.dirty.filter((id) => !sent.has(id));
-    state.gone = state.gone.filter((id) => !sent.has(id));
+    // only clear a job if it wasn't changed again while this upload was on its way
+    const done = (id) => id in seen && (edits[id] || 0) === seen[id];
+    state.dirty = state.dirty.filter((id) => !done(id));
+    state.gone = state.gone.filter((id) => !done(id));
     saveState();
     emit("pushed");
+    if (state.dirty.length || state.gone.length) {
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(pushNow, 1500);
+      return false;
+    }
+    return true;
   }
 
   // Everything other phones changed since the last pull. Returns {changed:[job], removed:[id]}.
