@@ -1,5 +1,6 @@
 import UIKit
 import ARKit
+import AVFoundation
 import SceneKit
 import Capacitor
 
@@ -113,7 +114,33 @@ public class CameraWalkPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let what = call.getString("what") ?? "lawn"
+        // With camera access off, ARKit never starts and the screen sat on "Starting the
+        // camera..." forever (review 2026-12-09). Ask first, or say where to turn it on.
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            present(call, what)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { ok in
+                if ok { self.present(call, what) } else { call.reject(Self.cameraOff) }
+            }
+        default:
+            call.reject(Self.cameraOff)
+        }
+    }
+
+    static let cameraOff = "Camera access is off. Turn it on in Settings, Head to Head, Camera."
+
+    private func present(_ call: CAPPluginCall, _ what: String) {
         DispatchQueue.main.async {
+            // a double tap used to leave the second call waiting forever
+            guard let host = self.bridge?.viewController else {
+                call.reject("The app isn't ready yet. Try again.")
+                return
+            }
+            if host.presentedViewController is CameraWalkViewController {
+                call.reject("A camera walk is already open.")
+                return
+            }
             let vc = CameraWalkViewController()
             vc.what = what
             vc.modalPresentationStyle = .fullScreen
@@ -124,7 +151,7 @@ public class CameraWalkPlugin: CAPPlugin, CAPBridgedPlugin {
                     call.resolve(["cancelled": true])
                 }
             }
-            self.bridge?.viewController?.present(vc, animated: true)
+            host.present(vc, animated: true)
         }
     }
 }
@@ -146,6 +173,7 @@ final class CameraWalkViewController: UIViewController, ARSessionDelegate {
     private struct Pt { var p: simd_float3; var corner: Bool }
     private var trail: [Pt] = []
     private var recording = false
+    private var interrupted = false
     private var aim: simd_float3?
     private var trailNode = SCNNode()
     private var timer: Timer?
@@ -298,6 +326,31 @@ final class CameraWalkViewController: UIViewController, ARSessionDelegate {
         tracking = camera.trackingState
     }
 
+    // A phone call or switching apps turns the camera off, and ARKit can lose its place while
+    // it's off. Pause, so the points after the gap don't put a jog in the edge without warning.
+    func sessionWasInterrupted(_ session: ARSession) {
+        guard !trail.isEmpty else { return }
+        recording = false
+        interrupted = true
+        refreshUI()
+    }
+
+    func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
+    func session(_ session: ARSession, didFailWithError error: Error) {
+        let alert = UIAlertController(
+            title: "The camera stopped",
+            message: error.localizedDescription,
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in
+            let cb = self.onDone
+            self.onDone = nil
+            self.dismiss(animated: true) { cb?(nil) }
+        })
+        // the Finish or Cancel question may already be up; show this on top of it
+        (presentedViewController ?? self).present(alert, animated: true)
+    }
+
     private func groundHit() -> simd_float3? {
         let center = CGPoint(x: sceneView.bounds.midX, y: sceneView.bounds.midY)
         guard let q = sceneView.raycastQuery(from: center, allowing: .estimatedPlane, alignment: .any),
@@ -386,6 +439,8 @@ final class CameraWalkViewController: UIViewController, ARSessionDelegate {
                 s = "Put the circle on a corner of the \(name) edge, then tap Start."
             } else if recording {
                 s = "Walk the edge, keeping the circle on it. Tap Corner on each corner."
+            } else if interrupted {
+                s = "Paused while the camera was off. Check the line still sits on the \(name) edge, put the circle on the end of it, then tap Resume."
             } else {
                 s = "Paused. Tap Start to keep going."
             }
@@ -416,6 +471,7 @@ final class CameraWalkViewController: UIViewController, ARSessionDelegate {
             guard case .normal = tracking, aim != nil else { return }
         }
         recording.toggle()
+        if recording { interrupted = false }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         refreshUI()
     }

@@ -297,7 +297,14 @@
     toastTimer = setTimeout(() => t.classList.remove("on"), 2400);
   }
 
+  // A double tap opened the same sheet twice (review 2026-12-09), which could make two jobs.
+  // A sheet opened from inside another one comes well after this window, so it still works.
+  let lastSheetAt = 0;
   function sheet(html, onMount) {
+    const now = Date.now();
+    if (now - lastSheetAt < 500 && document.querySelector(".scrim"))
+      return () => {};
+    lastSheetAt = now;
     const scrim = document.createElement("div");
     scrim.className = "scrim";
     scrim.innerHTML =
@@ -305,10 +312,31 @@
     document.body.appendChild(scrim);
     const close = () => scrim.remove();
     scrim.addEventListener("click", (e) => {
-      if (e.target === scrim) close();
+      // the second tap of a double tap lands here; don't let it close what the first one opened
+      if (e.target === scrim && Date.now() - now > 400) close();
     });
     if (onMount) onMount(scrim.querySelector(".sheet"), close);
     return close;
+  }
+
+  // Run a Cloud step that refuses while jobs are still waiting to upload. If some are, say so and
+  // let the person go ahead anyway: those changes stay on no phone and not on the server.
+  async function evenIfUnsent(step) {
+    try {
+      await step(false);
+      return true;
+    } catch (e) {
+      if (!e.unsent) throw e;
+      if (
+        !confirm(
+          e.message +
+            " With signal they'd upload in a moment.\n\nGo ahead anyway? Those changes will be lost.",
+        )
+      )
+        return false;
+      await step(true);
+      return true;
+    }
   }
 
   function ago(ts) {
@@ -4946,6 +4974,7 @@
             }, 2300);
         }
         const send = async () => {
+          if (go.disabled) return; // Enter pressed while a code is already on its way
           email = em.value.trim();
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
             return draw("email", "That doesn't look like an email address.");
@@ -4987,6 +5016,7 @@
         const cd = app.querySelector("#cd");
         cd.focus();
         const verify = async () => {
+          if (vf.disabled) return;
           vf.disabled = true;
           vf.textContent = "Checking...";
           try {
@@ -5054,7 +5084,8 @@
       (b) =>
         (b.onclick = async () => {
           try {
-            await Cloud.acceptInvite(b.dataset.yes);
+            if (!(await evenIfUnsent((f) => Cloud.acceptInvite(b.dataset.yes, f))))
+              return;
             resetLocalJobs();
             await afterSignIn();
             if (after) after();
@@ -5116,7 +5147,11 @@
           "No invite for " + (Cloud.email || "this email") + " yet.";
     };
     app.querySelector("#so").onclick = async () => {
-      await Cloud.signOut();
+      try {
+        if (!(await evenIfUnsent((f) => Cloud.signOut(false, f)))) return;
+      } catch (e) {
+        return toast(e.message);
+      }
       resetLocalJobs();
       route();
     };
@@ -5192,6 +5227,7 @@
       // a paid yard stays paid on every phone in the company (review 2026-11-17: dropping these
       // here locked paid yards again after a sync)
       unlocked: j.unlocked === true,
+      boxSize: pick(j.boxSize, ["standard", "jumbo"], undefined),
       paidAt:
         j.paidAt && typeof j.paidAt === "object"
           ? {
@@ -5255,7 +5291,7 @@
             dir: num(h.dir, 0),
             arc: num(h.arc, 360),
             role: word(h.role),
-            kind: pick(h.kind, ["R", "Q", "H", "F", "VAN"], "F"),
+            kind: pick(h.kind, ["R", "Q", "H", "F", "VAN", "STRIP"], "F"),
             model: pick(h.model, ["1804", "3504", "5004"], "1804"),
             series: h.series == null ? null : num(h.series, null),
             label: /^[A-Za-z0-9.]{1,12}$/.test(String(h.label))
@@ -5266,6 +5302,19 @@
             gpm: num(h.gpm, 0),
             area: num(h.area, 0),
             zone: num(h.zone, 1),
+            // park-strip nozzles: without this they came back from a sync as full circles
+            strip:
+              h.strip && typeof h.strip === "object"
+                ? {
+                    ux: num(h.strip.ux, 1),
+                    uy: num(h.strip.uy, 0),
+                    u0: num(h.strip.u0, 0),
+                    u1: num(h.strip.u1, 0),
+                    v0: num(h.strip.v0, 0),
+                    v1: num(h.strip.v1, 0),
+                    w: num(h.strip.w, 0),
+                  }
+                : undefined,
           })),
         areas: arr(L.areas).map((a) => ({
           family: pick(a && a.family, ["spray", "rotor", "mixed"], "spray"),
@@ -5639,6 +5688,19 @@
     setTimeout(checkPendingUnlock, 1500);
   }
 
+  function pendingUnlock(v) {
+    try {
+      if (v === undefined) {
+        const p = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
+        return p && { sid: p.sid, jid: p.job, at: p.at };
+      }
+      if (v) savePendingUnlock({ sid: v.sid, job: v.jid, at: v.at });
+      else localStorage.removeItem(PENDING_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function paymentReturn() {
     const q = new URLSearchParams(location.search);
     const yard = q.get("yard");
@@ -5662,10 +5724,25 @@
       }
       return;
     }
-    const sid = q.get("unlock"),
-      jid = q.get("job"),
-      bill = q.get("billing"),
+    let sid = q.get("unlock"),
+      jid = q.get("job");
+    const bill = q.get("billing"),
       fromApp = q.get("paid");
+    // On the website, keep the payment until the server answers: the return address is cleaned
+    // right away, and a failed check used to leave a paid yard locked with no retry (review
+    // 2026-12-09). The iPhone app has its own retry (checkPendingUnlock).
+    const fresh = !!sid;
+    if (sid && !NATIVE) pendingUnlock({ sid, jid, at: Date.now() });
+    else if (!sid && !bill && !fromApp && !NATIVE) {
+      const p = pendingUnlock();
+      if (p && p.sid) {
+        // a week of failed checks, or a link that was never a real payment: stop asking
+        if (!/^cs_(test|live)_/.test(p.sid) || Date.now() - (p.at || 0) > 7 * 864e5)
+          return pendingUnlock(null);
+        sid = p.sid;
+        jid = p.jid;
+      }
+    }
     // checkout opened from the iPhone app finishes here, in Safari; the yard lives in the app
     if (fromApp) {
       history.replaceState(null, "", location.pathname);
@@ -5695,16 +5772,19 @@
       return;
     }
     const job = jobs.find((j) => j.id === jid);
-    clean(job ? "#/job/" + job.id : "");
-    if (!job)
+    if (fresh) clean(job ? "#/job/" + job.id : "");
+    if (!job) {
+      pendingUnlock(null);
       return toast(
         "Paid, but that yard isn't on this device. Open it where you mapped it.",
       );
+    }
     try {
       const r = await Cloud.pay("unlock-check", {
         session_id: sid,
         job_id: job.id,
       });
+      pendingUnlock(null);
       if (!r.paid)
         return toast(
           "That payment didn't go through, so the yard is still locked.",
@@ -5714,8 +5794,13 @@
       toast("Paid. Your yard is unlocked.");
     } catch (e) {
       console.warn("Unlock check failed", e);
+      // the server said no for good (a bad or unknown payment), so don't retry it every launch
+      if (e && e.status && e.status !== 429 && e.status < 500) {
+        pendingUnlock(null);
+        return toast("Couldn't find that payment, so the yard is still locked.");
+      }
       toast(
-        "Couldn't confirm the payment. Check your signal and reload this page.",
+        "Couldn't confirm the payment yet. It'll check again next time you open the app.",
       );
     }
   }
@@ -5937,7 +6022,15 @@
         const sw = el.querySelector("#sw");
         if (sw)
           sw.onchange = async () => {
-            await Cloud.switchCompany(sw.value);
+            try {
+              if (!(await evenIfUnsent((f) => Cloud.switchCompany(sw.value, f)))) {
+                sw.value = Cloud.company.id;
+                return;
+              }
+            } catch (e) {
+              sw.value = Cloud.company.id;
+              return toast(e.message);
+            }
             resetLocalJobs();
             close();
             await afterSignIn();
@@ -5954,8 +6047,7 @@
             )
               return;
             try {
-              await Cloud.pushNow();
-              await Cloud.leaveCompany();
+              if (!(await evenIfUnsent((f) => Cloud.leaveCompany(f)))) return;
               resetLocalJobs();
               close();
               await afterSignIn();
@@ -5996,8 +6088,12 @@
           toast("Your account is deleted.");
         };
         el.querySelector("#so").onclick = async () => {
+          try {
+            if (!(await evenIfUnsent((f) => Cloud.signOut(false, f)))) return;
+          } catch (e) {
+            return toast(e.message);
+          }
           close();
-          await Cloud.signOut();
           resetLocalJobs(); // a shared phone shouldn't hand this company's jobs to the next person
           route();
         };

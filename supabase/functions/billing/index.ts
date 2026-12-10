@@ -206,6 +206,15 @@ async function syncCrew(companyId: string) {
   return { crew, extra, billed: true };
 }
 
+// Plan states that still charge, or will once a card goes through
+const LIVE_SUBS = ["active", "trialing", "past_due", "unpaid", "incomplete"];
+async function liveSubs(customer: string): Promise<{ id: string; status: string }[]> {
+  const l = await stripe("subscriptions?status=all&limit=100&customer=" + encodeURIComponent(customer));
+  return (l && Array.isArray(l.data) ? l.data : []).filter((x: { status: string }) =>
+    LIVE_SUBS.includes(x.status),
+  );
+}
+
 function backTo(origin: string | null, path: string) {
   const base =
     origin && RETURN_ORIGINS.includes(origin)
@@ -253,7 +262,7 @@ Deno.serve(async (req) => {
         return reply({ url: s.url });
       }
 
-      if (bill && ["active", "trialing", "past_due"].includes(bill.status))
+      if (bill && LIVE_SUBS.includes(bill.status))
         return reply(
           { error: "This company already has a plan. Use Manage billing." },
           409,
@@ -314,6 +323,13 @@ Deno.serve(async (req) => {
       };
       if (extra > 0)
         lines[1] = { price: await priceId(yearly ? "extra_crew_yearly" : "extra_crew_monthly"), quantity: extra };
+      // Ask Stripe, not our copy: the webhook may not have landed yet after a payment, and a
+      // second tap on Start would make a second plan that keeps charging (review 2026-12-09).
+      if (await liveSubs(bill.stripe_customer_id).then((l) => l.length))
+        return reply(
+          { error: "This company already has a plan. It can take a minute to show. Use Manage billing." },
+          409,
+        );
       if (bill.pending_checkout)
         await stripe("checkout/sessions/" + bill.pending_checkout + "/expire", {}).catch(() => null);
       const s = await stripe("checkout/sessions", {
@@ -371,11 +387,16 @@ Deno.serve(async (req) => {
       if (!user) return reply({ error: "Sign in first." }, 401);
       const owned = await db("companies?select=id&owner_id=eq." + user.id);
       for (const c of Array.isArray(owned) ? owned : []) {
-        const rows = await db("billing?select=subscription_id,status&company_id=eq." + c.id);
+        const rows = await db("billing?select=subscription_id,status,stripe_customer_id&company_id=eq." + c.id);
         const bill = Array.isArray(rows) && rows[0] ? rows[0] : null;
-        if (bill && bill.subscription_id && bill.status !== "canceled")
-          // if the plan can't be stopped, don't delete: they'd keep paying with no account left
-          await stripe("subscriptions/" + bill.subscription_id, undefined, "DELETE");
+        // every plan on the customer, not just the one we have on file: a double checkout
+        // could leave a second one charging. If any can't be stopped, don't delete: they'd keep
+        // paying with no account left.
+        const ids = new Set<string>();
+        if (bill && bill.subscription_id && bill.status !== "canceled") ids.add(bill.subscription_id);
+        if (bill && bill.stripe_customer_id)
+          for (const sub of await liveSubs(bill.stripe_customer_id)) ids.add(sub.id);
+        for (const id of ids) await stripe("subscriptions/" + id, undefined, "DELETE");
         await db("companies?id=eq." + c.id, { method: "DELETE" });
       }
       await db("members?user_id=eq." + user.id, { method: "DELETE" });
