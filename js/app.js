@@ -4574,10 +4574,9 @@
       ">" +
       label +
       "</a>";
+    // no number circles: these are three things you get, and the titles say it (Hallmark audit 2026-12-09)
     const step = (n, title, text, src, alt) =>
-      '<li class="lp-step"><div class="lp-step-t"><span class="lp-n">' +
-      n +
-      "</span><h3>" +
+      '<li class="lp-step"><div class="lp-step-t"><h3>' +
       title +
       "</h3><p>" +
       text +
@@ -4592,9 +4591,8 @@
       "</header>" +
       '<div class="lp-wrap lp-hero-in">' +
       '<div class="lp-hero-copy">' +
-      '<p class="lp-eyebrow lp-in" style="--d:0">Sprinkler layouts, built by a landscaper</p>' +
-      '<h1 class="lp-in" style="--d:1">Map a whole yard in <em>about 5 minutes</em></h1>' +
-      '<p class="lp-lede lp-in" style="--d:2">Walk the edge of the lawn with your iPhone. Head to Head draws the yard, places every head, zones it to your water and writes the parts list.</p>' +
+      '<h1 class="lp-in" style="--d:1">Map a whole yard in about 5 minutes</h1>' +
+      '<p class="lp-lede lp-in" style="--d:2">Built by a landscaper for his own jobs. Walk the edge of the lawn with your iPhone. Head to Head draws the yard, places every head, zones it to your water and writes the parts list.</p>' +
       '<div class="lp-actions lp-in" style="--d:3">' +
       toSign("Start my company", "lp-primary", "l-co") +
       '<button type="button" class="lp-btn lp-ghost" id="l-ho">Map my own yard</button></div>' +
@@ -4785,7 +4783,6 @@
       '<section class="lp-walk" id="lp-walk" aria-labelledby="lp-walk-h">' +
       '<div class="lp-walk-pin"><div class="lp-wrap lp-walk-in">' +
       '<div class="lp-walk-copy">' +
-      '<p class="lp-eyebrow">One walk, start to finish</p>' +
       '<h2 id="lp-walk-h">Watch a yard lay itself out</h2>' +
       '<ol class="lp-chapters">' +
       chapter(0, "Walk the edge", "Walk the edge of the lawn with your iPhone and tap Corner at each corner.") +

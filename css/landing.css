@@ -71,10 +71,6 @@
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
-.lp h1 em {
-  font-style: normal;
-  color: var(--lp-green);
-}
 .lp h2 {
   font-family: var(--lp-display);
   font-weight: 700;
@@ -88,13 +84,6 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-.lp-eyebrow {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--lp-green);
 }
 .lp-lede {
   font-size: clamp(18px, 1.5vw, 21px);
@@ -118,6 +107,7 @@
 
 /* buttons: one pair, pill shaped like the app's */
 .lp-btn {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -345,10 +335,13 @@
   font-weight: 700;
 }
 .lp-old li::before {
+  display: none;
   background: #ddd6c4;
   color: var(--lp-muted);
 }
+/* the old way is a pile of chores, not steps: no numbers, just struck out */
 .lp-old li {
+  grid-template-columns: 1fr;
   text-decoration: line-through;
   text-decoration-color: rgba(86, 103, 92, 0.55);
 }
@@ -420,7 +413,7 @@
 }
 .lp-step-t {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: 1fr;
   column-gap: 12px;
   row-gap: 6px;
   align-items: baseline;
@@ -434,7 +427,7 @@
   text-transform: none;
 }
 .lp-step-t p {
-  grid-column: 2;
+  grid-column: 1;
   color: var(--lp-muted);
   font-size: 16px;
   line-height: 1.45;
@@ -473,9 +466,11 @@
     align-content: start;
   }
 }
+/* big enough to read the screen: they were 132 px wide on a 1280 x 800 laptop (Hallmark audit
+   2026-12-09). The section may run a little past one screen for it. */
 @media (min-width: 1024px) {
   .lp-step .lp-phone {
-    width: min(250px, calc((100svh - 470px) * 0.46));
+    width: min(300px, 100%);
   }
 }
 
@@ -929,8 +924,6 @@
 .lp-parts-h {
   font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--lp-green);
   margin-bottom: 6px;
 }
@@ -972,7 +965,6 @@
     order: 2;
     gap: 6px;
   }
-  .lp-walk-copy .lp-eyebrow,
   .lp-walk-copy h2 {
     display: none;
   }
@@ -1021,7 +1013,6 @@
   position: static;
   opacity: 1;
 }
-.lp-walk.is-still .lp-walk-copy .lp-eyebrow,
 .lp-walk.is-still .lp-walk-copy h2 {
   display: block;
 }
@@ -1166,16 +1157,12 @@
   font-weight: 600;
 }
 .lp h3,
-.lp-eyebrow,
 .lp-parts-h {
   text-transform: none;
   letter-spacing: 0;
   font-weight: 600;
 }
 .lp h3 {
-  font-size: 16px;
-}
-.lp-eyebrow {
   font-size: 16px;
 }
 .lp-parts-h {
@@ -1281,4 +1268,9 @@
     grid-column: 2;
     max-width: 34em;
   }
+}
+
+/* Hallmark audit 2026-12-09: the email box's edge was under 3:1 against the card */
+.lp .lp-form input.t {
+  border-color: var(--lp-muted);
 }
