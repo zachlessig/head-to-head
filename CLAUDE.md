@@ -327,6 +327,18 @@ swings 10x, so compare old and new engines back to back before calling anything 
     list too ("Lateral line" 3/4" or 1"); picking 1" is remembered for the company's new jobs
     (`prefs.lateral`), since "some landscapers only use 1 inch everywhere". A 3/4"
     lateral on a bigger supply shows a warning and caps zones at 12 GPM, as if the supply were 3/4".
+  - PVC (Zach 2026-12-16): the new job screen picks Poly or PVC (`job.pipe` "pvc", poly when
+    missing; "put it in the page when they are creating a job. just let them pick between the
+    two"). Heads, spacing and swing pipe are the same. PVC is Schedule 40, mainline too, in 20 ft
+    sticks (`PVC_STICK_FT`), with poly's extra feet on the lateral (a guess: he was never asked for
+    a PVC extra). Each saddle becomes a lateral-size PVC tee with a 1/2" female thread top, plus a
+    1/2" funny elbow on that tee, on top of the elbow at the head (3/4" under a 5004). Couplings and
+    tees stay the same, elbows are 2 + 2 per zone ("add a couple more elbows per zone since the pipe
+    doesn't bend as well as poly"), PVC primer and glue 1 each, no pinch clamps. PVC "doesnt bend
+    like poly", for the pipe count and the homeowner's trench too: `squareAxis` takes the yard's
+    longest straight lawn edge, and `trenchTree` measures and draws every run as an L along and
+    across it, with split points at the middle value of each coordinate. Tests: "PVC" in
+    `test/engine.test.js`.
   - Water: every job is culinary or secondary, picked on the new job screen. Culinary gets "Backflow setup"
     and secondary "Filter setup" (brands vary too much to list), each with a stainless steel ball
     valve. These live in `WATER_SOURCE_PARTS` in `js/engine.js`.

@@ -865,5 +865,50 @@ eq(E.swingRolls(0), 0, "no heads, no pipe");
   eq(zones.length, 2, "six rotors on a 9 GPM cap fit two valves");
 }
 
+// PVC (Zach 2026-12-16): same heads, pipe in 20 ft Schedule 40 sticks that don't bend, a tee with a
+// 1/2" female thread top in place of each saddle plus a 1/2" funny elbow on it, 2 more elbows per
+// zone, primer and glue, no pinch clamps. Pipe and trench run square to the yard.
+{
+  const q = (p, item) => (p.lines.find((l) => l.item === item) || { qty: 0 }).qty;
+  const has = (p, re) => p.lines.some((l) => re.test(l.item));
+  const heads = [
+    { kind: "S", label: "15H", model: "1804", gpm: 1, x: 0, y: 0 },
+    { kind: "S", label: "15H", model: "1804", gpm: 1, x: 10, y: 0 },
+    { kind: "R", model: "5004", gpmBase: 3, gpm: 3, x: 30, y: 0 },
+  ];
+  const zones = [{}, {}, {}];
+  const sizes = { lateral: '3/4"', main: '1"' };
+  const pipe = { main: 95, lateral: 230 };
+  const poly = E.parts(heads, zones, 0, "culinary", null, sizes, pipe);
+  const pvc = E.parts(heads, zones, 0, "culinary", null, sizes, pipe, "pvc");
+  eq(q(pvc, '3/4" PVC tee, 1/2" female thread on top'), 3, "PVC: a thread-top tee for every head");
+  eq(q(pvc, '3/4" saddle'), 0, "PVC: no saddles");
+  eq(q(poly, '3/4" saddle'), 3, "poly keeps its saddles");
+  eq(q(pvc, '1/2" swing elbow'), 2 + 3, "PVC: 1/2\" elbow under each pop-up plus one on every tee");
+  eq(q(pvc, '3/4" swing elbow'), 1, "PVC: 3/4\" elbow under the 5004");
+  eq(q(pvc, '3/4" PVC elbow'), 2 + 2 * 3, "PVC: 2 more elbows per zone");
+  eq(q(pvc, '3/4" PVC tee'), 6, "PVC: tees stay 2 per zone");
+  eq(q(pvc, "PVC primer") + q(pvc, "PVC glue"), 2, "PVC: primer and glue");
+  eq(has(pvc, /pinch clamp/), false, "PVC: no pinch clamps");
+  eq(q(pvc, '1" Schedule 40 PVC mainline pipe, 20 ft stick (95 ft needed)'), 5, "PVC mainline: 95 ft is 5 sticks");
+  eq(q(pvc, '3/4" Schedule 40 PVC lateral pipe, 20 ft stick (330 ft needed)'), 17, "PVC lateral: 230 + 100 extra is 17 sticks");
+  eq(pvc.lines.filter((l) => /ft roll/.test(l.item) && !/^Swing pipe/.test(l.item)).length, 0, "PVC: only the swing pipe comes in rolls");
+  eq(has(pvc, /Swing pipe, 100 ft roll/), true, "PVC: swing pipe stays the same");
+
+  // a box 30 ft east and 40 ft north of a head: poly runs straight (50 ft), PVC runs the L (70 ft)
+  const sq = E.squareAxis([[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }]]);
+  const z = [{ x: 30, y: 40, kind: "spray", heads: [{ x: 30, y: 40 }] }];
+  const meter = { x: 0, y: 0 };
+  const plan = (s) => E.trenchPlan(z, meter, [], [], s);
+  eq(Math.round(plan(null).shared), 50, "poly trench runs straight across");
+  eq(Math.round(plan(sq).shared), 70, "PVC trench runs along and across the yard");
+  eq(plan(sq).edges.every(([a, b]) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6), true, "PVC trench is drawn square");
+  // a yard turned 30 degrees: its long edge sets the square
+  const t = (30 * Math.PI) / 180, rot = (x, y) => ({ x: x * Math.cos(t) - y * Math.sin(t), y: x * Math.sin(t) + y * Math.cos(t) });
+  const sq30 = E.squareAxis([[rot(0, 0), rot(100, 0), rot(100, 60), rot(0, 60)]]);
+  const zr = [{ ...rot(30, 40), kind: "spray", heads: [rot(30, 40)] }];
+  eq(Math.round(E.trenchPlan(zr, rot(0, 0), [], [], sq30).shared), 70, "a turned yard's PVC runs square to the yard, not to north");
+}
+
 console.log(fail ? fail + " failing" : "all passing");
 process.exit(fail ? 1 : 0);

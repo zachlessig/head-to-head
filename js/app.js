@@ -955,6 +955,7 @@
     let picked = null;
     let water = null;
     let supply = null; // the line from the street, picked here (Zach 2026-11-10)
+    let material = "poly";
     let base = null; // "satellite" or "grid" paper (Zach 2026-11-14)
     let psi = 50;
     sheet(
@@ -986,6 +987,12 @@
           )
           .join("") +
         '</div><p class="note" id="sln">Sets how much water each zone gets: 12 GPM on 3/4", 18 GPM on 1".</p></div>' +
+        // Zach 2026-12-16: "put it in the page when they are creating a job. just let them pick
+        // between the two"
+        '<div><label class="f">Pipe</label><div class="seg" id="pm">' +
+        '<button type="button" data-m="poly" aria-pressed="true">Poly</button>' +
+        '<button type="button" data-m="pvc" aria-pressed="false">PVC</button>' +
+        '</div><p class="note">Same heads either way. PVC changes the pipe count and fittings.</p></div>' +
         psiBlock("jpsi", 50) +
         '<div class="row"><button class="btn grow" id="jc">Cancel</button><button class="btn primary grow" id="jo">Start mapping</button></div></div>',
       (el, close) => {
@@ -1173,6 +1180,15 @@
         };
         wireWaterSeg(el, (w) => (water = w));
         wirePsi(el, "jpsi", psi, (v) => (psi = v));
+        el.querySelectorAll("[data-m]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              material = b.dataset.m;
+              el.querySelectorAll("[data-m]").forEach((x) =>
+                x.setAttribute("aria-pressed", String(x === b)),
+              );
+            }),
+        );
         el.querySelectorAll("[data-s]").forEach(
           (b) =>
             (b.onclick = () => {
@@ -1227,6 +1243,7 @@
             layout: null,
           };
           if (grid) job.base = "grid";
+          if (material === "pvc") job.pipe = "pvc";
           job.folderId = currentFolder();
           jobs.push(job);
           saveJobs();
@@ -2505,6 +2522,7 @@
       prefs.setups,
       pipeSizes(job),
       L0.heads.length ? trenchInfo(job).pipe : null,
+      job.pipe,
     );
     L0.totals = {
       points: totals.points,
@@ -3490,13 +3508,22 @@
     const spigots = job.markers
       .filter((k) => k.tag === "spigot")
       .map((k) => P.toXY(k));
+    // PVC doesn't bend, so its pipe and trench run square to the yard (Zach 2026-12-16)
+    const sq = job.pipe === "pvc" ? E.squareAxis(rings) : null;
     const plan = E.trenchPlan(
       zones,
       meter ? P.toXY(meter) : null,
       rings,
       spigots,
+      sq,
     );
-    plan.pipe = E.pipePlan(zones, meter ? P.toXY(meter) : null, plan, spigots);
+    plan.pipe = E.pipePlan(
+      zones,
+      meter ? P.toXY(meter) : null,
+      plan,
+      spigots,
+      sq,
+    );
     return plan;
   }
 
@@ -3958,6 +3985,7 @@
       prefs.setups,
       pipeSizes(J.job),
       L0.heads.length ? trenchInfo(J.job).pipe : null,
+      J.job.pipe,
     );
   }
   // The list the crew sees: the company's edited copy if there is one, else the app's.
@@ -5352,6 +5380,7 @@
       customCap: num(j.customCap, 12),
       popupsOnly: j.popupsOnly === true,
       water: pick(j.water, ["culinary", "secondary"], null),
+      pipe: j.pipe === "pvc" ? "pvc" : undefined,
       example: j.example === true,
       base: j.base === "grid" ? "grid" : undefined,
       folderId: /^[0-9a-f-]{36}$/.test(String(j.folderId)) ? j.folderId : null,
