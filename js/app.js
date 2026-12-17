@@ -528,8 +528,10 @@
   }
 
   function route() {
-    if (Cloud.enabled && !isHome() && !Cloud.session) return renderSignIn();
-    if (Cloud.enabled && !isHome() && !Cloud.company)
+    const waiting = cloudSlow && savedSignIn();
+    if (Cloud.enabled && !isHome() && !Cloud.session && !waiting)
+      return renderSignIn();
+    if (Cloud.enabled && !isHome() && !Cloud.company && !waiting)
       return renderMakeCompany();
     const m = location.hash.match(/^#\/job\/(\w+)/);
     if (!m && !prefs.toured) {
@@ -6242,16 +6244,50 @@
     return cloudUp;
   }
 
+  // 2026-12-16: with the server paused, Zach's iPhone app opened to a blank screen. supabase-js kept
+  // retrying the sign-in refresh for over 30 s and boot waited on it, so nothing was ever drawn.
+  // No signal in a yard does the same. After BOOT_WAIT_MS the app opens on what's saved on the
+  // phone, and finishes signing in whenever the server answers. 8 s is a guess, never measured.
+  const BOOT_WAIT_MS = 8000;
+  let cloudSlow = false;
+  // signed in on this phone before (supabase-js keeps the session under sb-<project>-auth-token)
+  function savedSignIn() {
+    try {
+      return Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k));
+    } catch (e) {
+      return false;
+    }
+  }
+  async function connected() {
+    // after the session is back, so a contractor's paid yard is queued to go up to the company
+    await paymentReturn();
+    if (cloudUp && Cloud.session && Cloud.company) await afterSignIn();
+    else route();
+  }
   async function boot() {
     if (!Cloud.enabled || isHome()) {
       await paymentReturn();
       return route();
     }
+    const slow = {};
+    const first = await Promise.race([
+      startCloud(),
+      new Promise((r) => setTimeout(() => r(slow), BOOT_WAIT_MS)),
+    ]);
+    if (first !== slow) return connected();
+    cloudSlow = true;
+    route();
     await startCloud();
-    // after the session is back, so a contractor's paid yard is queued to go up to the company
-    await paymentReturn();
-    if (cloudUp && Cloud.session && Cloud.company) await afterSignIn();
-    else route();
+    // the server never answered and the phone still holds the sign-in: stay on the saved jobs
+    // rather than dropping to the sign-in screen; the next time the app opens it tries again
+    if (!Cloud.session && savedSignIn()) return;
+    cloudSlow = false;
+    // someone partway through a job keeps their screen; the 30 s sync picks the crew's changes up
+    if (/^#\/job\//.test(location.hash) && cloudUp && Cloud.session) {
+      await paymentReturn();
+      return syncNow();
+    }
+    return connected();
   }
 
   // opening animation (Zach's pick 2026-11-15, "the rain one"): three small drops fall, and where
