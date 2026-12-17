@@ -13,9 +13,17 @@
   const FT_PER_DEG = 365221; // feet per degree of latitude
   const DEFAULT_CENTER = { lat: 41.0602, lng: -111.9711 }; // default map center when no address is picked
   const STORE_KEY = "headtohead.jobs.v1";
-  // Mapbox public token (pk.). Public tokens are meant to sit in browser code; usage bills to Zach's account.
+  // Mapbox public tokens (pk.); usage bills to Zach's account. The website's token only works from
+  // the website's own addresses (set on Mapbox), so a copy is useless anywhere else. The iPhone app
+  // sends no web address, so it gets its own token, written in at build time by
+  // scripts/app-map-key.sh and never committed.
+  const WEB_MAPBOX_TOKEN = "WEB_TOKEN_PENDING";
   const MAPBOX_TOKEN =
-    "pk.eyJ1IjoiemFjaGxlc3NpZyIsImEiOiJjbXc2bWFyaHcwMGk3Mnlvb2hjcG1lemNrIn0.ZbZrd_YpTtswPnCeqPN_WA";
+    (window.Capacitor &&
+      window.Capacitor.isNativePlatform &&
+      window.Capacitor.isNativePlatform() &&
+      window.H2H_MAPBOX_APP_TOKEN) ||
+    WEB_MAPBOX_TOKEN;
   const MARKERS = {
     tree: { letter: "T", color: "#7bc96f", name: "Tree" },
     meter: { letter: "M", color: "#5bc8e6", name: "Meter" },
@@ -151,7 +159,11 @@
         .map((sh) => [
           sh.type,
           !!sh.closed,
-          sh.pts.map((q) => [q.lat.toFixed(7), q.lng.toFixed(7), (q.bf || 0).toFixed(4)]),
+          sh.pts.map((q) => [
+            q.lat.toFixed(7),
+            q.lng.toFixed(7),
+            (q.bf || 0).toFixed(4),
+          ]),
         ]),
     );
   let exampleSig = null;
@@ -657,27 +669,25 @@
     const nf = app.querySelector("#nf");
     if (nf) nf.onclick = newFolder;
     app.querySelector("#example").onclick = openExample;
-    app
-      .querySelectorAll(".job")
-      .forEach(
-        (b) =>
-          (b.onclick = () => {
-            const to = "#/job/" + b.dataset.id;
-            // Expand the same element (design tips, 2026-11-27): the job's name grows from its card
-            // into the title bar. Browsers without view transitions just open the job.
-            if (
-              !document.startViewTransition ||
-              matchMedia("(prefers-reduced-motion: reduce)").matches
-            )
-              return (location.hash = to);
-            const name = b.querySelector("b");
-            if (name) name.style.viewTransitionName = "job-title";
-            document.startViewTransition(() => {
-              history.pushState(null, "", to);
-              route();
-            });
-          }),
-      );
+    app.querySelectorAll(".job").forEach(
+      (b) =>
+        (b.onclick = () => {
+          const to = "#/job/" + b.dataset.id;
+          // Expand the same element (design tips, 2026-11-27): the job's name grows from its card
+          // into the title bar. Browsers without view transitions just open the job.
+          if (
+            !document.startViewTransition ||
+            matchMedia("(prefers-reduced-motion: reduce)").matches
+          )
+            return (location.hash = to);
+          const name = b.querySelector("b");
+          if (name) name.style.viewTransitionName = "job-title";
+          document.startViewTransition(() => {
+            history.pushState(null, "", to);
+            route();
+          });
+        }),
+    );
   }
 
   // A made-up yard that shows every feature: rotors in the open, pop-ups in a narrow strip, curved
@@ -807,7 +817,10 @@
   function openExample() {
     // reopen the example already in this folder instead of piling up copies (bug test 2026-11-27)
     const have = jobs.find(
-      (j) => j.example && (j.folderId || null) === (currentFolder() || null) && untouchedExample(j),
+      (j) =>
+        j.example &&
+        (j.folderId || null) === (currentFolder() || null) &&
+        untouchedExample(j),
     );
     if (have) return (location.hash = "#/job/" + have.id);
     const job = exampleJob();
@@ -4681,7 +4694,7 @@
       "</div>" +
       '<div class="lp-price"><h3>Homeowners</h3><p class="lp-amt">' +
       UNLOCK_PRICE +
-      '<span> once per yard</span></p>' +
+      "<span> once per yard</span></p>" +
       "<p>Map your yard for free and see how many heads and zones it needs.</p>" +
       // Zach's words, 2026-11-17
       "<p>Only pay once the yard and part list has been generated.</p>" +
@@ -4770,7 +4783,19 @@
         " " +
         (y + R * Math.sin(r)).toFixed(1);
       return (
-        "M" + x + " " + y + " L" + p(r1) + " A" + R + " " + R + " 0 0 1 " + p(r2) + " Z"
+        "M" +
+        x +
+        " " +
+        y +
+        " L" +
+        p(r1) +
+        " A" +
+        R +
+        " " +
+        R +
+        " 0 0 1 " +
+        p(r2) +
+        " Z"
       );
     };
     const chapter = (i, title, text) =>
@@ -4788,10 +4813,26 @@
       '<p class="lp-eyebrow">One walk, start to finish</p>' +
       '<h2 id="lp-walk-h">Watch a yard lay itself out</h2>' +
       '<ol class="lp-chapters">' +
-      chapter(0, "Walk the edge", "Walk the edge of the lawn with your iPhone and tap Corner at each corner.") +
-      chapter(1, "Heads go in head to head", "Quarter sprays in the corners, halves along the sides, each one throwing to the next head.") +
-      chapter(2, "Zoned to your water", "Heads are split into zones by your GPM and pressure, and each zone stays in one part of the yard.") +
-      chapter(3, "Parts for the counter", "Bodies, nozzles, swing elbows, valves and the valve box, counted before you leave the yard.") +
+      chapter(
+        0,
+        "Walk the edge",
+        "Walk the edge of the lawn with your iPhone and tap Corner at each corner.",
+      ) +
+      chapter(
+        1,
+        "Heads go in head to head",
+        "Quarter sprays in the corners, halves along the sides, each one throwing to the next head.",
+      ) +
+      chapter(
+        2,
+        "Zoned to your water",
+        "Heads are split into zones by your GPM and pressure, and each zone stays in one part of the yard.",
+      ) +
+      chapter(
+        3,
+        "Parts for the counter",
+        "Bodies, nozzles, swing elbows, valves and the valve box, counted before you leave the yard.",
+      ) +
       "</ol></div>" +
       '<div class="lp-walk-stage">' +
       '<svg class="lp-yard" viewBox="-70 -78 440 446" role="img" aria-label="A 30 by 30 foot lawn: walked around its edge, then 8 sprinkler heads placed head to head, split into 2 zones, with a valve box">' +
@@ -4801,27 +4842,73 @@
       '<g clip-path="url(#lp-lawn-clip)">' +
       WALK_HEADS.map(
         (h, i) =>
-          '<path class="lp-y-spray" data-i="' + i + '" d="' + arc(h) + '" style="--zc:' + WALK_ZONES[h[2]] + ";transform-origin:" + h[0] + "px " + h[1] + 'px"/>',
+          '<path class="lp-y-spray" data-i="' +
+          i +
+          '" d="' +
+          arc(h) +
+          '" style="--zc:' +
+          WALK_ZONES[h[2]] +
+          ";transform-origin:" +
+          h[0] +
+          "px " +
+          h[1] +
+          'px"/>',
       ).join("") +
       "</g>" +
       '<path class="lp-y-trench" d="M225 300 V225 H75 V150 M225 225 V150"/>' +
       '<path class="lp-y-trail" pathLength="100" d="M0 300 V0 H300 V300 Z"/>' +
       corners
-        .map(([x, y], i) => '<g class="lp-y-corner" data-c="' + i + '" transform="translate(' + x + " " + y + ')"><circle r="7"/></g>')
+        .map(
+          ([x, y], i) =>
+            '<g class="lp-y-corner" data-c="' +
+            i +
+            '" transform="translate(' +
+            x +
+            " " +
+            y +
+            ')"><circle r="7"/></g>',
+        )
         .join("") +
       WALK_HEADS.map(
         ([x, y, z], i) =>
-          '<circle class="lp-y-head" data-i="' + i + '" cx="' + x + '" cy="' + y + '" r="8" style="--zc:' + WALK_ZONES[z] + ";transform-origin:" + x + "px " + y + 'px"/>',
+          '<circle class="lp-y-head" data-i="' +
+          i +
+          '" cx="' +
+          x +
+          '" cy="' +
+          y +
+          '" r="8" style="--zc:' +
+          WALK_ZONES[z] +
+          ";transform-origin:" +
+          x +
+          "px " +
+          y +
+          'px"/>',
       ).join("") +
       '<g class="lp-y-vb" transform="translate(225 300)"><rect x="-17" y="-11" width="34" height="22" rx="5"/><text y="4.5">VB</text></g>' +
       '<g class="lp-y-walker"><circle r="13"/><circle r="5" class="lp-y-dot"/></g>' +
       '<g class="lp-y-scale" transform="translate(0 336)"><path d="M0 -5 V5 M0 0 H100 M100 -5 V5"/><text x="112" y="5">10 ft</text></g>' +
       '<g class="lp-y-zones" transform="translate(300 341)">' +
-      '<g class="lp-y-zk"><circle cx="-128" cy="-5" r="6" style="fill:' + WALK_ZONES[0] + '"/><text x="-118" y="0">Zone 1</text></g>' +
-      '<g class="lp-y-zk"><circle cx="-52" cy="-5" r="6" style="fill:' + WALK_ZONES[1] + '"/><text x="-42" y="0">Zone 2</text></g></g>' +
+      '<g class="lp-y-zk"><circle cx="-128" cy="-5" r="6" style="fill:' +
+      WALK_ZONES[0] +
+      '"/><text x="-118" y="0">Zone 1</text></g>' +
+      '<g class="lp-y-zk"><circle cx="-52" cy="-5" r="6" style="fill:' +
+      WALK_ZONES[1] +
+      '"/><text x="-42" y="0">Zone 2</text></g></g>' +
       "</svg>" +
       '<div class="lp-parts"><p class="lp-parts-h">Parts list</p><ul>' +
-      WALK_PARTS.map(([name, n], i) => '<li data-r="' + i + '"><span>' + name + '</span><b data-n="' + n + '">' + n + "</b></li>").join("") +
+      WALK_PARTS.map(
+        ([name, n], i) =>
+          '<li data-r="' +
+          i +
+          '"><span>' +
+          name +
+          '</span><b data-n="' +
+          n +
+          '">' +
+          n +
+          "</b></li>",
+      ).join("") +
       "</ul></div>" +
       "</div>" +
       "</div></div></section>"
@@ -4854,11 +4941,17 @@
       walker.setAttribute("transform", "translate(" + pt.x + " " + pt.y + ")");
       walker.style.opacity = String(clamp(1 - (p - 0.22) / 0.04));
       // the walk starts bottom left and goes up, so it passes the corners at each quarter
-      corners.forEach((c, i) => c.classList.toggle("is-on", w >= (i + 1) / 4 - 0.001));
+      corners.forEach((c, i) =>
+        c.classList.toggle("is-on", w >= (i + 1) / 4 - 0.001),
+      );
       // 2. heads, then their sprays, 0.26 to 0.5
       const h = clamp((p - 0.26) / 0.24);
-      heads.forEach((el, i) => el.style.setProperty("--k", String(clamp((h - i * 0.07) / 0.2))));
-      sprays.forEach((el, i) => el.style.setProperty("--k", String(clamp((h - i * 0.07 - 0.12) / 0.3))));
+      heads.forEach((el, i) =>
+        el.style.setProperty("--k", String(clamp((h - i * 0.07) / 0.2))),
+      );
+      sprays.forEach((el, i) =>
+        el.style.setProperty("--k", String(clamp((h - i * 0.07 - 0.12) / 0.3))),
+      );
       // 3. zones, 0.52 to 0.68
       sec.style.setProperty("--z", String(clamp((p - 0.52) / 0.16)));
       // 4. parts, 0.74 to 0.96
@@ -5084,7 +5177,9 @@
       (b) =>
         (b.onclick = async () => {
           try {
-            if (!(await evenIfUnsent((f) => Cloud.acceptInvite(b.dataset.yes, f))))
+            if (
+              !(await evenIfUnsent((f) => Cloud.acceptInvite(b.dataset.yes, f)))
+            )
               return;
             resetLocalJobs();
             await afterSignIn();
@@ -5483,10 +5578,10 @@
     const offer = !FOUNDING_OPEN
       ? "<p><b>Contractor plan</b>: " + PLAN_PRICE + ".</p>"
       : "<p><b>Founding contractor</b>: " +
-      FOUNDING_PRICE +
-      " for as long as you keep the plan, for contractors who start by the end of 2027 (" +
-      PLAN_PRICE +
-      " after that).</p>";
+        FOUNDING_PRICE +
+        " for as long as you keep the plan, for contractors who start by the end of 2027 (" +
+        PLAN_PRICE +
+        " after that).</p>";
     if (!PAY_HERE) {
       box.innerHTML =
         offer +
@@ -5547,10 +5642,15 @@
         h +=
           '<p class="note">The plan renews every month, or every year if you pay for the year, until you cancel. Cancel any time on this screen and it runs to the end of what you\'ve paid for. By starting a plan you agree to the <a href="terms.html">Terms of Use</a>.</p>';
       btn = owner
-        ? ["subscribe", "Start the plan · " + (FOUNDING_OPEN ? FOUNDING_PRICE : PLAN_PRICE)]
+        ? [
+            "subscribe",
+            "Start the plan · " + (FOUNDING_OPEN ? FOUNDING_PRICE : PLAN_PRICE),
+          ]
         : null;
       if (owner)
-        yearly = "Pay for the year · " + (FOUNDING_OPEN ? FOUNDING_SEASON_PRICE : SEASON_PRICE);
+        yearly =
+          "Pay for the year · " +
+          (FOUNDING_OPEN ? FOUNDING_SEASON_PRICE : SEASON_PRICE);
       if (!owner)
         h += '<p class="note">The company\'s owner starts the plan.</p>';
     }
@@ -5737,7 +5837,10 @@
       const p = pendingUnlock();
       if (p && p.sid) {
         // a week of failed checks, or a link that was never a real payment: stop asking
-        if (!/^cs_(test|live)_/.test(p.sid) || Date.now() - (p.at || 0) > 7 * 864e5)
+        if (
+          !/^cs_(test|live)_/.test(p.sid) ||
+          Date.now() - (p.at || 0) > 7 * 864e5
+        )
           return pendingUnlock(null);
         sid = p.sid;
         jid = p.jid;
@@ -5797,7 +5900,9 @@
       // the server said no for good (a bad or unknown payment), so don't retry it every launch
       if (e && e.status && e.status !== 429 && e.status < 500) {
         pendingUnlock(null);
-        return toast("Couldn't find that payment, so the yard is still locked.");
+        return toast(
+          "Couldn't find that payment, so the yard is still locked.",
+        );
       }
       toast(
         "Couldn't confirm the payment yet. It'll check again next time you open the app.",
@@ -6023,7 +6128,9 @@
         if (sw)
           sw.onchange = async () => {
             try {
-              if (!(await evenIfUnsent((f) => Cloud.switchCompany(sw.value, f)))) {
+              if (
+                !(await evenIfUnsent((f) => Cloud.switchCompany(sw.value, f)))
+              ) {
                 sw.value = Cloud.company.id;
                 return;
               }
