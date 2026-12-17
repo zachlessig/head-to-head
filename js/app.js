@@ -17,7 +17,8 @@
   // the website's own addresses (set on Mapbox), so a copy is useless anywhere else. The iPhone app
   // sends no web address, so it gets its own token, written in at build time by
   // scripts/app-map-key.sh and never committed.
-  const WEB_MAPBOX_TOKEN = "WEB_TOKEN_PENDING";
+  const WEB_MAPBOX_TOKEN =
+    "pk.eyJ1IjoiemFjaGxlc3NpZyIsImEiOiJjbXhxdnE1NTAwNDg0Mnhvc3cweThnanRnIn0.hDiGKa2s1UGdE2c6Fwuupg";
   const MAPBOX_TOKEN =
     (window.Capacitor &&
       window.Capacitor.isNativePlatform &&
