@@ -2987,8 +2987,10 @@
     const target = (z, bx) => {
       if (!z.edge || !z.edge.length) return z;
       let best = z.edge[0];
+      // (PVC aims for the bed spot its L reaches soonest, the same spot pipePlan measures to)
+      const d = (p) => (sq ? runLen(bx, p, sq) : Math.hypot(p.x - bx.x, p.y - bx.y));
       z.edge.forEach((p) => {
-        if (Math.hypot(p.x - bx.x, p.y - bx.y) < Math.hypot(best.x - bx.x, best.y - bx.y)) best = p;
+        if (d(p) < d(best)) best = p;
       });
       return best;
     };
@@ -3156,9 +3158,12 @@
     edges.forEach(([a, b]) => {
       const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2));
-      best = Math.min(best, runLen(p, { x: a.x + t * dx, y: a.y + t * dy }, sq));
+      best = Math.min(
+        best,
+        sq ? runLen(p, { x: a.x + t * dx, y: a.y + t * dy }, sq) : Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy),
+      );
     });
-    fallback.forEach((q) => (best = Math.min(best, runLen(p, q, sq))));
+    fallback.forEach((q) => (best = Math.min(best, sq ? runLen(p, q, sq) : Math.hypot(p.x - q.x, p.y - q.y))));
     return best === Infinity ? 0 : best;
   }
   function pipePlan(zones, meter, plan, spigots, sq) {
