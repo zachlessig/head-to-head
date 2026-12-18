@@ -4866,14 +4866,14 @@
     if (!sec || !E) return;
     const svg = sec.querySelector("svg");
     const NS = "http://www.w3.org/2000/svg";
-    // six corners: Zach asked for one more to move around (2026-12-17)
+    // the L Zach dragged out and kept as the preset, six corners (2026-12-17); Reset returns here
     const START = [
-      [5, 5],
-      [50, 5],
-      [62, 25],
-      [45, 45],
-      [20, 43],
-      [5, 30],
+      [5, 0],
+      [30, 0],
+      [30, 24],
+      [66, 24],
+      [66, 47],
+      [5, 47],
     ];
     let pts = START.map((p) => p.slice());
     const flip = (y) => TRY_H - y; // the engine's y runs north, the drawing's runs down
