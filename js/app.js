@@ -4866,12 +4866,14 @@
     if (!sec || !E) return;
     const svg = sec.querySelector("svg");
     const NS = "http://www.w3.org/2000/svg";
+    // six corners: Zach asked for one more to move around (2026-12-17)
     const START = [
       [5, 5],
       [50, 5],
-      [60, 30],
-      [35, 45],
-      [5, 35],
+      [62, 25],
+      [45, 45],
+      [20, 43],
+      [5, 30],
     ];
     let pts = START.map((p) => p.slice());
     const flip = (y) => TRY_H - y; // the engine's y runs north, the drawing's runs down
@@ -4967,7 +4969,7 @@
         // the nozzle on each head, as the printed plan shows it (rotors with their throw), so a
         // visitor sees a 12Q turn into a 15H as the corner moves (Zach 2026-12-17)
         const t = el("text", { x: h.x, y: (flip(h.y) - 2.5).toFixed(2) });
-        t.textContent = h.kind === "R" ? h.label + " " + Math.round(h.r) + "'" : h.label;
+        t.textContent = h.kind === "R" ? h.model : h.label; // rotors by model: 5004 big, 3504 small (Zach 2026-12-17)
         labelsG.appendChild(t);
       });
       pipeOut.textContent = pipeLine(o.heads);
