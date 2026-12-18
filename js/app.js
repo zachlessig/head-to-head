@@ -4843,6 +4843,7 @@
       '<div class="lp-try-copy"><h2 id="lp-try-h">Drag a corner and the heads move with it</h2>' +
       '<p class="lp-sec-lede">This is the same layout the app runs: quarters in the corners, halves along the edges, every head throwing to the next one, and zones sized to the water.</p>' +
       '<p class="lp-try-out" aria-live="polite"></p>' +
+      '<p class="lp-try-pipe"></p>' +
       '<button type="button" class="lp-btn lp-ghost lp-small" id="lp-try-reset">Reset the lawn</button></div>' +
       '<div class="lp-try-stage"><svg class="lp-try-svg" viewBox="' +
       -TRY_PAD +
@@ -4853,7 +4854,7 @@
       " " +
       (TRY_H + TRY_PAD * 2) +
       '" role="group" aria-label="A lawn with its sprinkler heads and spray patterns. Drag a corner to change the lawn.">' +
-      '<polygon class="lp-try-lawn"></polygon><g class="lp-try-sprays"></g><g class="lp-try-heads"></g><g class="lp-try-handles"></g>' +
+      '<polygon class="lp-try-lawn"></polygon><g class="lp-try-sprays"></g><g class="lp-try-heads"></g><g class="lp-try-handles"></g><g class="lp-try-labels" aria-hidden="true"></g>' +
       "</svg>" +
       '<p class="lp-try-hint">Each square is 5 ft. Drag the round handles, or tab to one and use the arrow keys.</p></div>' +
       "</div></section>"
@@ -4932,6 +4933,8 @@
     const lawn = sec.querySelector(".lp-try-lawn");
     const sprays = sec.querySelector(".lp-try-sprays");
     const headsG = sec.querySelector(".lp-try-heads");
+    const labelsG = sec.querySelector(".lp-try-labels");
+    const pipeOut = sec.querySelector(".lp-try-pipe");
     const handlesG = sec.querySelector(".lp-try-handles");
     const drawLawn = () =>
       lawn.setAttribute("points", pts.map((p) => p[0] + "," + flip(p[1])).join(" "));
@@ -4947,18 +4950,27 @@
         console.warn("Try-it layout failed", e);
         sprays.replaceChildren();
         headsG.replaceChildren();
+        labelsG.replaceChildren();
+        pipeOut.textContent = "";
         out.textContent = "That shape didn't lay out. Move a corner back a little.";
         return;
       }
       sprays.replaceChildren();
       headsG.replaceChildren();
+      labelsG.replaceChildren();
       o.heads.forEach((h) => {
         const col = Plan.zoneColor(h.zone || 1);
         const w = wedge(h);
         w.setAttribute("fill", col);
         sprays.appendChild(w);
         headsG.appendChild(el("circle", { cx: h.x, cy: flip(h.y), r: h.kind === "R" ? 1.1 : 0.75, fill: col }));
+        // the nozzle on each head, as the printed plan shows it (rotors with their throw), so a
+        // visitor sees a 12Q turn into a 15H as the corner moves (Zach 2026-12-17)
+        const t = el("text", { x: h.x, y: (flip(h.y) - 2.5).toFixed(2) });
+        t.textContent = h.kind === "R" ? h.label + " " + Math.round(h.r) + "'" : h.label;
+        labelsG.appendChild(t);
       });
+      pipeOut.textContent = pipeLine(o.heads);
       const rot = o.heads.filter((h) => h.kind === "R").length,
         pop = o.heads.length - rot;
       const zones = new Set(o.heads.map((h) => h.zone)).size;
@@ -4973,6 +4985,38 @@
         zones +
         (zones === 1 ? " zone" : " zones") +
         (o.totals && o.totals.overspray === 0 ? ", with no spray past the edges." : ".");
+    };
+    // Pipe, figured the way the app's parts list does: a valve box on the lawn's edge, each zone's
+    // lateral run from its box out to every head, and 3 ft of swing pipe per head. No meter here,
+    // so no mainline.
+    const pipeLine = (heads) => {
+      if (!heads.length) return "";
+      const byZone = new Map();
+      heads.forEach((h) => {
+        if (!byZone.has(h.zone)) byZone.set(h.zone, []);
+        byZone.get(h.zone).push(h);
+      });
+      const zones = [...byZone.values()].map((hs) => ({
+        x: hs.reduce((t, h) => t + h.x, 0) / hs.length,
+        y: hs.reduce((t, h) => t + h.y, 0) / hs.length,
+        kind: hs.some((h) => h.kind === "R") ? "rotor" : "spray",
+        heads: hs.map((h) => ({ x: h.x, y: h.y })),
+      }));
+      let lateral = 0;
+      try {
+        const ring = pts.map(([x, y]) => ({ x, y }));
+        const plan = E.trenchPlan(zones, null, [ring], []);
+        lateral = E.pipePlan(zones, null, plan, []).lateral;
+      } catch (e) {
+        console.warn("Try-it pipe estimate failed", e);
+        return "";
+      }
+      const lat = Math.ceil(lateral / 10) * 10,
+        swing = heads.length * 3;
+      return (
+        "About " + (lat + swing).toLocaleString() + " ft of pipe: " +
+        lat.toLocaleString() + " ft of lateral line and " + swing + " ft of swing pipe."
+      );
     };
     // lay out at most once per frame, and only after the last one finished
     let queued = false;
