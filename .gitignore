@@ -3,3 +3,11 @@ www/
 .DS_Store
 build/
 .taste-skill/
+# keys and signing files never go in this public repo
+.env
+.env.*
+*.p8
+*.p12
+*.mobileprovision
+*.pem
+*.key

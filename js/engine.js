@@ -2253,7 +2253,12 @@
     return { [big]: best.nb, [small]: best.ns };
   }
 
-  function parts(heads, zones, drip, water, setups, sizes, pipe) {
+  // PVC sticks (Zach 2026-12-16: "Yes its in 20 foot sticks", mainline "Schedule 40" too)
+  const PVC_STICK_FT = 20;
+  // material: "pvc", or anything else for poly (Zach 2026-12-16: "in case someone wants to do PVC
+  // instead of poly"; heads, spacing and swing pipe stay the same)
+  function parts(heads, zones, drip, water, setups, sizes, pipe, material) {
+    const pvc = material === "pvc";
     const lat = sizes && sizes.lateral ? sizes.lateral + " " : "";
     const main = sizes && sizes.main ? sizes.main + " " : "";
     const notes = {};
@@ -2304,7 +2309,19 @@
     // mainline and lateral pipe from pipePlan (Zach 2026-11-17): "mainline comes in 100 and 300 foot
     // rolls. lateral line comes in 100 and 400 foot rolls." Mainline gets no extra ("id keep that
     // pretty close"); lateral gets 100 ft extra up to 1300 ft, 200 ft over that, 400 ft over 3000.
-    if (pipe) {
+    // PVC: the same feet and the same extra as poly, in whole 20 ft sticks. The extra was never
+    // given for PVC; it's poly's, a guess until Zach says otherwise.
+    if (pipe && pvc) {
+      [["mainline", pipe.main, main, 0], ["lateral", pipe.lateral, lat, lateralExtra(pipe.lateral)]].forEach(([what, ft, size, extra]) => {
+        if (!(ft > 0)) return;
+        const need = Math.ceil(ft) + extra;
+        lines.push({
+          group: "Pipe",
+          item: size + "Schedule 40 PVC " + what + " pipe, " + PVC_STICK_FT + " ft stick (" + need + " ft needed)",
+          qty: Math.ceil(need / PVC_STICK_FT),
+        });
+      });
+    } else if (pipe) {
       [["mainline", pipe.main, main, 0, PIPE_ROLLS.mainline], ["lateral", pipe.lateral, lat, lateralExtra(pipe.lateral), PIPE_ROLLS.lateral]].forEach(
         ([what, ft, size, extra, rolls]) => {
           if (!(ft > 0)) return;
@@ -2325,7 +2342,10 @@
       );
     }
     const elbows34 = rotorCount(rotors, "5004");
-    const elbows12 = heads.length - elbows34;
+    // PVC (Zach 2026-12-16): the tee that takes the saddle's place is 1/2" female thread on top and
+    // gets "a 1/2 inch funny elbow on that T connecting to the funny pipe", on top of the elbow at
+    // the head (3/4" under a 5004, 1/2" under the rest)
+    const elbows12 = heads.length - elbows34 + (pvc ? heads.length : 0);
     if (elbows12) lines.push({ group: "Fittings", item: '1/2" swing elbow', qty: elbows12 });
     if (elbows34) lines.push({ group: "Fittings", item: '3/4" swing elbow', qty: elbows34 });
 
@@ -2335,8 +2355,21 @@
     // their own fittings in the Drip section.
     // and a saddle for every head where its swing pipe comes off the lateral (2026-11-10)
     const zn = zones.length;
-    if (heads.length) lines.push({ group: "Fittings", item: lat + "saddle", qty: heads.length });
-    if (zn) {
+    // PVC (Zach 2026-12-16): "instead of 'saddles' there will be a PVC T fitting thats the same size
+    // as the pipe and the top of the T will be half inch female thread"; tees and couplings stay
+    // the same, "a couple more elbows per zone since the pipe doesn't bend as well as poly", no
+    // pinch clamps (glued), and primer and glue on the list
+    if (heads.length && pvc)
+      lines.push({ group: "Fittings", item: lat + 'PVC tee, 1/2" female thread on top', qty: heads.length });
+    else if (heads.length) lines.push({ group: "Fittings", item: lat + "saddle", qty: heads.length });
+    if (zn && pvc) {
+      lines.push({ group: "Fittings", item: lat + "PVC coupling", qty: zn });
+      lines.push({ group: "Fittings", item: lat + "PVC tee", qty: 2 * zn });
+      lines.push({ group: "Fittings", item: "Swing adapter", qty: zn });
+      lines.push({ group: "Fittings", item: lat + "PVC elbow", qty: 2 + 2 * zn });
+      lines.push({ group: "Fittings", item: "PVC primer", qty: 1 });
+      lines.push({ group: "Fittings", item: "PVC glue", qty: 1 });
+    } else if (zn) {
       lines.push({ group: "Fittings", item: lat + "coupling", qty: zn });
       lines.push({ group: "Fittings", item: lat + "tee", qty: 2 * zn });
       lines.push({ group: "Fittings", item: "Swing adapter", qty: zn });
@@ -2813,7 +2846,37 @@
     }
     return { x, y };
   }
-  function trenchTree(pts) {
+  // PVC (Zach 2026-12-16): "assume the pipe doesnt bend like poly", for the pipe count and for the
+  // homeowner's trench too. PVC runs square to the yard, along its longest straight lawn edge and
+  // across it, so a diagonal becomes an L and costs its two legs. sq: {c, s} from squareAxis, or
+  // null for poly, which bends and runs straight to its target.
+  function squareAxis(rings) {
+    let best = 0, ang = 0;
+    (rings || []).forEach((r) =>
+      r.forEach((p, i) => {
+        const q = r[(i + 1) % r.length];
+        const L = Math.hypot(q.x - p.x, q.y - p.y);
+        if (L > best) { best = L; ang = Math.atan2(q.y - p.y, q.x - p.x); }
+      }),
+    );
+    return { c: Math.cos(ang), s: Math.sin(ang) };
+  }
+  const toUV = (p, sq) => ({ u: p.x * sq.c + p.y * sq.s, v: -p.x * sq.s + p.y * sq.c });
+  const fromUV = (u, v, sq) => ({ x: u * sq.c - v * sq.s, y: u * sq.s + v * sq.c });
+  function runLen(a, b, sq) {
+    if (!sq) return Math.hypot(b.x - a.x, b.y - a.y);
+    const A = toUV(a, sq), B = toUV(b, sq);
+    return Math.abs(B.u - A.u) + Math.abs(B.v - A.v);
+  }
+  // a run drawn the way it's laid: straight for poly, an L (one leg along, one across) for PVC
+  function runSegs(a, b, sq) {
+    if (!sq) return [[a, b]];
+    const A = toUV(a, sq), B = toUV(b, sq);
+    const k = fromUV(B.u, A.v, sq);
+    return [[a, k], [k, b]].filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 0.01);
+  }
+  const med3 = (a, b, c) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+  function trenchTree(pts, sq) {
     const nodes = pts.map((p) => ({ x: p.x, y: p.y }));
     if (nodes.length < 2) return { length: 0, edges: [] };
     const adj = nodes.map(() => new Set());
@@ -2825,11 +2888,18 @@
       done[u] = true;
       if (from[u] >= 0) { adj[u].add(from[u]); adj[from[u]].add(u); }
       for (let i = 0; i < nodes.length; i++) {
-        const d = Math.hypot(nodes[i].x - nodes[u].x, nodes[i].y - nodes[u].y);
+        const d = runLen(nodes[i], nodes[u], sq);
         if (!done[i] && d < best[i]) { best[i] = d; from[i] = u; }
       }
     }
-    const len = (i, j) => Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+    const len = (i, j) => runLen(nodes[i], nodes[j], sq);
+    // the split point that serves three spots best: Fermat's point when pipe runs straight, the
+    // middle value of each square coordinate when it runs in L's
+    const split = (a, b, c) => {
+      if (!sq) return fermat(a, b, c);
+      const A = toUV(a, sq), B = toUV(b, sq), C = toUV(c, sq);
+      return fromUV(med3(A.u, B.u, C.u), med3(A.v, B.v, C.v), sq);
+    };
     // add split points until none saves more than half a foot
     for (let pass = 0; pass < 200; pass++) {
       let gain = 0.5, pick = null;
@@ -2837,9 +2907,9 @@
         const nb = [...adj[i]];
         for (let a = 0; a < nb.length; a++)
           for (let b = a + 1; b < nb.length; b++) {
-            const f = fermat(v, nodes[nb[a]], nodes[nb[b]]);
+            const f = split(v, nodes[nb[a]], nodes[nb[b]]);
             const now = len(i, nb[a]) + len(i, nb[b]);
-            const then = [v, nodes[nb[a]], nodes[nb[b]]].reduce((t, p) => t + Math.hypot(p.x - f.x, p.y - f.y), 0);
+            const then = [v, nodes[nb[a]], nodes[nb[b]]].reduce((t, p) => t + runLen(p, f, sq), 0);
             if (now - then > gain) { gain = now - then; pick = { i, a: nb[a], b: nb[b], f }; }
           }
       });
@@ -2852,7 +2922,7 @@
     const edges = [];
     let length = 0;
     adj.forEach((set, i) => set.forEach((j) => {
-      if (j > i) { edges.push([nodes[i], nodes[j]]); length += len(i, j); }
+      if (j > i) { edges.push(...runSegs(nodes[i], nodes[j], sq)); length += len(i, j); }
     }));
     return { length, edges };
   }
@@ -2893,7 +2963,7 @@
     }
     return groups;
   }
-  function trenchPlan(zones, meter, rings, spigots) {
+  function trenchPlan(zones, meter, rings, spigots, sq) {
     const groups = groupZones(zones, valveBoxes(zones.length));
     const edge = [];
     (rings || []).forEach((r) =>
@@ -2917,8 +2987,10 @@
     const target = (z, bx) => {
       if (!z.edge || !z.edge.length) return z;
       let best = z.edge[0];
+      // (PVC aims for the bed spot its L reaches soonest, the same spot pipePlan measures to)
+      const d = (p) => (sq ? runLen(bx, p, sq) : Math.hypot(p.x - bx.x, p.y - bx.y));
       z.edge.forEach((p) => {
-        if (Math.hypot(p.x - bx.x, p.y - bx.y) < Math.hypot(best.x - bx.x, best.y - bx.y)) best = p;
+        if (d(p) < d(best)) best = p;
       });
       return best;
     };
@@ -2926,6 +2998,7 @@
     // (the mainline and each box's own zone lines used to be counted apart and never shared)
     const net = trenchTree(
       (meter ? [meter] : []).concat(spigots || [], boxes, ...boxes.map((bx) => bx.zones.map((i) => target(zones[i], bx)))),
+      sq,
     );
     const inZone = zones.reduce((t, z) => t + (ZONE_TRENCH[z.kind] || 0), 0);
     return { boxes, shared: net.length, edges: net.edges, inZone, hasMeter: !!meter, ft: Math.ceil((net.length + inZone) / 10) * 10 };
@@ -3078,29 +3151,34 @@
   //   each of its heads, ending at the last one: the shortest tree over the box and the heads. A drip
   //   zone's pipe stops at the edge of its beds.
   // zones as in trenchPlan, plus heads: [{x, y}] for a sprinkler zone; plan: trenchPlan's result.
-  function nearestOnEdges(p, edges, fallback) {
+  // (with PVC every edge runs along or across the yard, so the closest point on it is also the
+  // shortest L to it)
+  function nearestOnEdges(p, edges, fallback, sq) {
     let best = Infinity;
     edges.forEach(([a, b]) => {
       const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2));
-      best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+      best = Math.min(
+        best,
+        sq ? runLen(p, { x: a.x + t * dx, y: a.y + t * dy }, sq) : Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy),
+      );
     });
-    fallback.forEach((q) => (best = Math.min(best, Math.hypot(p.x - q.x, p.y - q.y))));
+    fallback.forEach((q) => (best = Math.min(best, sq ? runLen(p, q, sq) : Math.hypot(p.x - q.x, p.y - q.y))));
     return best === Infinity ? 0 : best;
   }
-  function pipePlan(zones, meter, plan, spigots) {
-    const mainNet = meter ? trenchTree([meter].concat(plan.boxes)) : { length: 0, edges: [] };
+  function pipePlan(zones, meter, plan, spigots, sq) {
+    const mainNet = meter ? trenchTree([meter].concat(plan.boxes), sq) : { length: 0, edges: [] };
     const spigotFt = (spigots || []).map((sp) =>
-      nearestOnEdges(sp, mainNet.edges, (meter ? [meter] : []).concat(plan.boxes)),
+      nearestOnEdges(sp, mainNet.edges, (meter ? [meter] : []).concat(plan.boxes), sq),
     );
     const perZone = zones.map(() => 0);
     plan.boxes.forEach((bx) =>
       bx.zones.forEach((i) => {
         const z = zones[i];
-        if (z.heads && z.heads.length) perZone[i] = trenchTree([bx].concat(z.heads)).length;
+        if (z.heads && z.heads.length) perZone[i] = trenchTree([bx].concat(z.heads), sq).length;
         else if (z.edge && z.edge.length)
-          perZone[i] = Math.min(...z.edge.map((p) => Math.hypot(p.x - bx.x, p.y - bx.y)));
-        else perZone[i] = Math.hypot(z.x - bx.x, z.y - bx.y);
+          perZone[i] = Math.min(...z.edge.map((p) => runLen(bx, p, sq)));
+        else perZone[i] = runLen(bx, z, sq);
       }),
     );
     const spig = spigotFt.reduce((t, d) => t + d, 0);
@@ -3230,6 +3308,8 @@
     arcPoints,
     orient,
     trenchPlan,
+    squareAxis,
+    PVC_STICK_FT,
     sodPallets,
     DISCLAIMER,
     pipePlan,
